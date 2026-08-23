@@ -3,6 +3,7 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { io } from "socket.io-client";
 
+// Landscape arena — wide, meant to be played with the phone turned sideways.
 const WIDTH = 800;
 const HEIGHT = 450;
 const GROUND_Y = HEIGHT - 40;
@@ -66,6 +67,16 @@ function TouchButton({ label, keyCode, keysRef, style }) {
   );
 }
 
+// Shown only when the phone is upright, since this game is meant for landscape
+function RotateNotice() {
+  return (
+    <div style={styles.rotateOverlay}>
+      <div style={styles.rotateIcon}>⤵</div>
+      <div style={styles.rotateText}>Turn your phone sideways to play</div>
+    </div>
+  );
+}
+
 export default function Home() {
   const canvasRef = useRef(null);
   const keysRef = useRef({});
@@ -85,6 +96,7 @@ export default function Home() {
   const [isHost, setIsHost] = useState(false);
   const [lobbyPlayers, setLobbyPlayers] = useState([]);
   const [winnerIndex, setWinnerIndex] = useState(undefined);
+  const [isPortrait, setIsPortrait] = useState(false);
   const [, forceRender] = useState(0);
   const bump = () => forceRender((n) => n + 1);
 
@@ -97,6 +109,14 @@ export default function Home() {
     eliminatedSelfRef.current = false;
     setWinnerIndex(undefined);
     bump();
+  }, []);
+
+  // Detect phone orientation so we can nudge the player to rotate
+  useEffect(() => {
+    const check = () => setIsPortrait(window.innerHeight > window.innerWidth);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
   }, []);
 
   useEffect(() => {
@@ -218,8 +238,6 @@ export default function Home() {
       return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
     }
 
-    // Checks the bullet's whole travel path this frame (not just its endpoint)
-    // so a fast bullet can't skip past a thin wall or player between frames.
     function segmentHitsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
       const steps = 4;
       for (let i = 0; i <= steps; i++) {
@@ -324,9 +342,6 @@ export default function Home() {
       bulletsRef.current.forEach((b) => { b.x += b.vx; });
       bulletsRef.current = bulletsRef.current.filter((b) => b.x > -20 && b.x < WIDTH + 20);
 
-      // Bullets vs obstacles — checked for EVERY bullet regardless of owner,
-      // so a wall blocks everyone's shots, not just the shooter's own view.
-      // Only the owner reports damage, avoiding double-counting.
       bulletsRef.current = bulletsRef.current.filter((b) => {
         const prevBX = b.x - b.vx;
         for (const o of aliveObstacles()) {
@@ -341,8 +356,6 @@ export default function Home() {
         return true;
       });
 
-      // Bullets vs players — only runs on whatever survived the obstacle
-      // check above, so a bullet that hit a wall can't also hit a player.
       bulletsRef.current = bulletsRef.current.filter((b) => {
         const prevBX = b.x - b.vx;
         for (const idx in playersRef.current) {
@@ -469,6 +482,7 @@ export default function Home() {
 
   return (
     <div style={styles.page}>
+      {isPortrait && <RotateNotice />}
       <div style={styles.gameArea}>
         <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} style={styles.canvas} />
 
@@ -496,9 +510,9 @@ export default function Home() {
 }
 
 const styles = {
-  page: { display: "flex", flexDirection: "column", alignItems: "center", gap: "10px", padding: "12px", minHeight: "100dvh", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif", touchAction: "none" },
+  page: { position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px", padding: "12px", minHeight: "100dvh", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif", touchAction: "none" },
   menuPage: { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", padding: "24px", minHeight: "100dvh", justifyContent: "center", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif" },
-  title: { fontSize: "22px", fontWeight: 700, margin: 0, textAlign: "center" },
+  title: { fontSize: "20px", fontWeight: 700, margin: 0, textAlign: "center" },
   gameArea: { position: "relative", width: "100%", maxWidth: `${WIDTH}px`, aspectRatio: `${WIDTH} / ${HEIGHT}` },
   canvas: { width: "100%", height: "100%", display: "block", border: "1px solid #475569", borderRadius: "8px", background: "#0f172a" },
   button: { padding: "10px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 600, fontSize: "14px", cursor: "pointer" },
@@ -507,13 +521,46 @@ const styles = {
   error: { color: "#f87171", fontSize: "14px" },
   codeBox: { fontSize: "36px", fontWeight: 700, letterSpacing: "6px", padding: "12px 24px", background: "#1e293b", borderRadius: "8px", border: "1px solid #475569" },
   playerChip: { padding: "6px 12px", borderRadius: "6px", fontWeight: 700, color: "#0f172a", fontSize: "13px" },
-  winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.9)" },
-  winnerText: { fontSize: "24px", fontWeight: 700, color: "#facc15" },
+  winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.85)" },
+  winnerText: { fontSize: "22px", fontWeight: 700, color: "#facc15" },
   controls: { fontSize: "12px", color: "#94a3b8", textAlign: "center" },
   overlayLeft: { position: "absolute", left: "3%", bottom: "5%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
   overlayRight: { position: "absolute", right: "3%", bottom: "8%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
   hRow: { display: "flex", gap: "8px" },
-  touchBtn: { width: "clamp(40px, 11vw, 52px)", height: "clamp(40px, 11vw, 52px)", borderRadius: "10px", border: "1px solid rgba(148,163,184,0.5)", background: "rgba(30,41,59,0.75)", color: "#f1f5f9", fontSize: "clamp(14px, 4vw, 18px)", fontWeight: 700, userSelect: "none", touchAction: "none", cursor: "pointer" },
-  jumpBtn: { background: "rgba(37,99,235,0.6)" },
-  fireBtn: { width: "clamp(64px, 16vw, 80px)", height: "clamp(64px, 16vw, 80px)", borderRadius: "50%", background: "rgba(127,29,29,0.8)", borderColor: "rgba(153,27,27,0.8)", fontSize: "clamp(11px, 3vw, 13px)" },
+  touchBtn: {
+    width: "clamp(40px, 11vw, 52px)",
+    height: "clamp(40px, 11vw, 52px)",
+    borderRadius: "10px",
+    border: "1px solid rgba(148,163,184,0.35)",
+    background: "rgba(30,41,59,0.35)",
+    color: "rgba(241,245,249,0.85)",
+    fontSize: "clamp(14px, 4vw, 18px)",
+    fontWeight: 700,
+    userSelect: "none",
+    touchAction: "none",
+    cursor: "pointer",
+    backdropFilter: "blur(1px)",
+  },
+  jumpBtn: { background: "rgba(37,99,235,0.28)" },
+  fireBtn: {
+    width: "clamp(64px, 16vw, 80px)",
+    height: "clamp(64px, 16vw, 80px)",
+    borderRadius: "50%",
+    background: "rgba(127,29,29,0.35)",
+    borderColor: "rgba(153,27,27,0.4)",
+    fontSize: "clamp(11px, 3vw, 13px)",
+  },
+  rotateOverlay: {
+    position: "fixed",
+    inset: 0,
+    zIndex: 50,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "12px",
+    background: "#0f172a",
+  },
+  rotateIcon: { fontSize: "40px" },
+  rotateText: { fontSize: "16px", color: "#f1f5f9", fontWeight: 600 },
 };
