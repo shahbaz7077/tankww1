@@ -111,7 +111,6 @@ export default function Home() {
     bump();
   }, []);
 
-  // Detect phone orientation so we can nudge the player to rotate
   useEffect(() => {
     const check = () => setIsPortrait(window.innerHeight > window.innerWidth);
     check();
@@ -504,16 +503,31 @@ export default function Home() {
           </div>
         )}
       </div>
-      <div style={styles.controls}>Move: A / D — Jump: W — Shoot: F (or use the on-screen buttons)</div>
     </div>
   );
 }
 
 const styles = {
-  page: { position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px", padding: "12px", minHeight: "100dvh", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif", touchAction: "none" },
+  page: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100vw",
+    height: "100dvh",
+    background: "#0f172a",
+    color: "#f1f5f9",
+    fontFamily: "system-ui, sans-serif",
+    touchAction: "none",
+    overflow: "hidden",
+  },
   menuPage: { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", padding: "24px", minHeight: "100dvh", justifyContent: "center", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif" },
   title: { fontSize: "20px", fontWeight: 700, margin: 0, textAlign: "center" },
-  gameArea: { position: "relative", width: "100%", maxWidth: `${WIDTH}px`, aspectRatio: `${WIDTH} / ${HEIGHT}` },
+  gameArea: {
+    position: "relative",
+    width: `min(96vw, calc(96dvh * ${WIDTH / HEIGHT}))`,
+    aspectRatio: `${WIDTH} / ${HEIGHT}`,
+  },
   canvas: { width: "100%", height: "100%", display: "block", border: "1px solid #475569", borderRadius: "8px", background: "#0f172a" },
   button: { padding: "10px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 600, fontSize: "14px", cursor: "pointer" },
   joinRow: { display: "flex", gap: "8px" },
@@ -523,18 +537,17 @@ const styles = {
   playerChip: { padding: "6px 12px", borderRadius: "6px", fontWeight: 700, color: "#0f172a", fontSize: "13px" },
   winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.85)" },
   winnerText: { fontSize: "22px", fontWeight: 700, color: "#facc15" },
-  controls: { fontSize: "12px", color: "#94a3b8", textAlign: "center" },
-  overlayLeft: { position: "absolute", left: "3%", bottom: "5%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
-  overlayRight: { position: "absolute", right: "3%", bottom: "8%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
+  overlayLeft: { position: "absolute", left: "2%", bottom: "4%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
+  overlayRight: { position: "absolute", right: "2%", bottom: "6%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
   hRow: { display: "flex", gap: "8px" },
   touchBtn: {
-    width: "clamp(40px, 11vw, 52px)",
-    height: "clamp(40px, 11vw, 52px)",
+    width: "clamp(34px, 9vw, 48px)",
+    height: "clamp(34px, 9vw, 48px)",
     borderRadius: "10px",
     border: "1px solid rgba(148,163,184,0.35)",
     background: "rgba(30,41,59,0.35)",
     color: "rgba(241,245,249,0.85)",
-    fontSize: "clamp(14px, 4vw, 18px)",
+    fontSize: "clamp(12px, 3.5vw, 16px)",
     fontWeight: 700,
     userSelect: "none",
     touchAction: "none",
@@ -543,12 +556,12 @@ const styles = {
   },
   jumpBtn: { background: "rgba(37,99,235,0.28)" },
   fireBtn: {
-    width: "clamp(64px, 16vw, 80px)",
-    height: "clamp(64px, 16vw, 80px)",
+    width: "clamp(56px, 14vw, 72px)",
+    height: "clamp(56px, 14vw, 72px)",
     borderRadius: "50%",
     background: "rgba(127,29,29,0.35)",
     borderColor: "rgba(153,27,27,0.4)",
-    fontSize: "clamp(11px, 3vw, 13px)",
+    fontSize: "clamp(10px, 2.6vw, 12px)",
   },
   rotateOverlay: {
     position: "fixed",
