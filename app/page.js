@@ -482,19 +482,18 @@ export default function Home() {
   return (
     <div style={styles.page}>
       {isPortrait && <RotateNotice />}
+
+      {/* Left control panel — sits beside the canvas, not on top of it */}
+      <div style={styles.sidePanelLeft}>
+        <TouchButton label="▲" keyCode="KeyW" keysRef={keysRef} style={styles.jumpBtn} />
+        <div style={styles.hRow}>
+          <TouchButton label="◀" keyCode="KeyA" keysRef={keysRef} />
+          <TouchButton label="▶" keyCode="KeyD" keysRef={keysRef} />
+        </div>
+      </div>
+
       <div style={styles.gameArea}>
         <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} style={styles.canvas} />
-
-        <div style={styles.overlayLeft}>
-          <TouchButton label="▲" keyCode="KeyW" keysRef={keysRef} style={styles.jumpBtn} />
-          <div style={styles.hRow}>
-            <TouchButton label="◀" keyCode="KeyA" keysRef={keysRef} />
-            <TouchButton label="▶" keyCode="KeyD" keysRef={keysRef} />
-          </div>
-        </div>
-        <div style={styles.overlayRight}>
-          <TouchButton label="FIRE" keyCode="KeyF" keysRef={keysRef} style={styles.fireBtn} />
-        </div>
 
         {winnerLabel && (
           <div style={styles.winnerOverlay}>
@@ -502,6 +501,11 @@ export default function Home() {
             {isHost && <button style={styles.button} onClick={playAgain}>Play Again</button>}
           </div>
         )}
+      </div>
+
+      {/* Right control panel — FIRE button, also outside the canvas */}
+      <div style={styles.sidePanelRight}>
+        <TouchButton label="FIRE" keyCode="KeyF" keysRef={keysRef} style={styles.fireBtn} />
       </div>
     </div>
   );
@@ -511,22 +515,29 @@ const styles = {
   page: {
     position: "relative",
     display: "flex",
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: "10px",
     width: "100vw",
     height: "100dvh",
+    padding: "6px",
     background: "#0f172a",
     color: "#f1f5f9",
     fontFamily: "system-ui, sans-serif",
     touchAction: "none",
     overflow: "hidden",
+    boxSizing: "border-box",
   },
   menuPage: { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", padding: "24px", minHeight: "100dvh", justifyContent: "center", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif" },
   title: { fontSize: "20px", fontWeight: 700, margin: 0, textAlign: "center" },
+  // Height-driven — width follows the aspect ratio automatically, leaving
+  // the side panels their own space instead of the canvas covering everything.
   gameArea: {
     position: "relative",
-    width: `min(96vw, calc(96dvh * ${WIDTH / HEIGHT}))`,
+    height: "92dvh",
     aspectRatio: `${WIDTH} / ${HEIGHT}`,
+    flexShrink: 0,
   },
   canvas: { width: "100%", height: "100%", display: "block", border: "1px solid #475569", borderRadius: "8px", background: "#0f172a" },
   button: { padding: "10px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 600, fontSize: "14px", cursor: "pointer" },
@@ -537,31 +548,44 @@ const styles = {
   playerChip: { padding: "6px 12px", borderRadius: "6px", fontWeight: 700, color: "#0f172a", fontSize: "13px" },
   winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.85)" },
   winnerText: { fontSize: "22px", fontWeight: 700, color: "#facc15" },
-  overlayLeft: { position: "absolute", left: "2%", bottom: "4%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
-  overlayRight: { position: "absolute", right: "2%", bottom: "6%", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" },
+  // Side panels — plain flex columns beside the canvas, sized by their
+  // own content, never overlapping the game itself.
+  sidePanelLeft: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "10px",
+    flexShrink: 0,
+  },
+  sidePanelRight: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
   hRow: { display: "flex", gap: "8px" },
   touchBtn: {
-    width: "clamp(34px, 9vw, 48px)",
-    height: "clamp(34px, 9vw, 48px)",
+    width: "clamp(40px, 8vw, 54px)",
+    height: "clamp(40px, 8vw, 54px)",
     borderRadius: "10px",
-    border: "1px solid rgba(148,163,184,0.35)",
-    background: "rgba(30,41,59,0.35)",
-    color: "rgba(241,245,249,0.85)",
-    fontSize: "clamp(12px, 3.5vw, 16px)",
+    border: "1px solid rgba(148,163,184,0.5)",
+    background: "rgba(30,41,59,0.6)",
+    color: "#f1f5f9",
+    fontSize: "clamp(14px, 3vw, 18px)",
     fontWeight: 700,
     userSelect: "none",
     touchAction: "none",
     cursor: "pointer",
-    backdropFilter: "blur(1px)",
   },
-  jumpBtn: { background: "rgba(37,99,235,0.28)" },
+  jumpBtn: { background: "rgba(37,99,235,0.5)" },
   fireBtn: {
-    width: "clamp(56px, 14vw, 72px)",
-    height: "clamp(56px, 14vw, 72px)",
+    width: "clamp(64px, 12vw, 84px)",
+    height: "clamp(64px, 12vw, 84px)",
     borderRadius: "50%",
-    background: "rgba(127,29,29,0.35)",
-    borderColor: "rgba(153,27,27,0.4)",
-    fontSize: "clamp(10px, 2.6vw, 12px)",
+    background: "rgba(127,29,29,0.65)",
+    borderColor: "rgba(153,27,27,0.7)",
+    fontSize: "clamp(11px, 2.4vw, 13px)",
   },
   rotateOverlay: {
     position: "fixed",
