@@ -3,41 +3,43 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { io } from "socket.io-client";
 
-// Landscape arena — wide, meant to be played with the phone turned sideways.
 const WIDTH = 800;
-const HEIGHT = 450;
-const GROUND_Y = HEIGHT - 40;
-const GRAVITY = 0.6;
-const JUMP_FORCE = -12;
-const MOVE_SPEED = 4;
-const BULLET_SPEED = 9;
-const PLAYER_W = 30;
-const PLAYER_H = 50;
-const MAX_HEALTH = 100;
-const BULLET_DAMAGE = 10;
-const SHOOT_COOLDOWN = 250;
+const HEIGHT = 500;
+const TANK_SIZE = 28;
+const ROTATE_SPEED = 0.06;
+const MOVE_SPEED = 2.6;
+const REVERSE_SPEED = 1.6;
+const BULLET_SPEED = 7;
+const MAX_HITS = 4;
+const SHOOT_COOLDOWN = 400;
 const STATE_SYNC_MS = 50;
 const MAX_PLAYERS = 4;
 
 const COLORS = ["#3b82f6", "#ef4444", "#22c55e", "#eab308"];
-const SPAWN_X = [60, 280, 500, 700];
+
+const SPAWNS = [
+  { x: 70, y: 70, angle: Math.PI / 4 },
+  { x: WIDTH - 70, y: 70, angle: (3 * Math.PI) / 4 },
+  { x: 70, y: HEIGHT - 70, angle: -Math.PI / 4 },
+  { x: WIDTH - 70, y: HEIGHT - 70, angle: (-3 * Math.PI) / 4 },
+];
 
 const OBSTACLE_LAYOUT = [
-  { id: "o1", x: 180, y: GROUND_Y - 60, w: 24, h: 60, maxHealth: 60 },
-  { id: "o2", x: 380, y: GROUND_Y - 90, w: 24, h: 90, maxHealth: 80 },
-  { id: "o3", x: 580, y: GROUND_Y - 60, w: 24, h: 60, maxHealth: 60 },
+  { id: "o1", x: 190, y: 140, w: 40, h: 40, maxHealth: 3 },
+  { id: "o2", x: 570, y: 140, w: 40, h: 40, maxHealth: 3 },
+  { id: "o3", x: 380, y: 230, w: 60, h: 40, maxHealth: 4 },
+  { id: "o4", x: 190, y: 340, w: 40, h: 40, maxHealth: 3 },
+  { id: "o5", x: 570, y: 340, w: 40, h: 40, maxHealth: 3 },
 ];
 
 function makePlayer(index) {
+  const s = SPAWNS[index];
   return {
     index,
-    x: SPAWN_X[index],
-    y: GROUND_Y - PLAYER_H,
-    vx: 0,
-    vy: 0,
-    onGround: true,
-    facing: index % 2 === 0 ? 1 : -1,
-    health: MAX_HEALTH,
+    x: s.x,
+    y: s.y,
+    angle: s.angle,
+    hits: 0,
     color: COLORS[index],
     lastShot: 0,
     eliminated: false,
@@ -77,7 +79,7 @@ function RotateNotice() {
   );
 }
 
-export default function Home() {
+export default function TankGame() {
   const canvasRef = useRef(null);
   const keysRef = useRef({});
   const bulletsRef = useRef([]);
@@ -157,8 +159,8 @@ export default function Home() {
       if (targetIndex !== myIndexRef.current) return;
       const me = playersRef.current[myIndexRef.current];
       if (!me || eliminatedSelfRef.current) return;
-      me.health = Math.max(0, me.health - damage);
-      if (me.health <= 0 && !eliminatedSelfRef.current) {
+      me.hits = Math.min(MAX_HITS, me.hits + damage);
+      if (me.hits >= MAX_HITS && !eliminatedSelfRef.current) {
         eliminatedSelfRef.current = true;
         me.eliminated = true;
         socketRef.current.emit("player-eliminated", { index: myIndexRef.current });
@@ -198,7 +200,7 @@ export default function Home() {
   useEffect(() => {
     const down = (e) => {
       keysRef.current[e.code] = true;
-      if (["Space", "ArrowUp"].includes(e.code)) e.preventDefault();
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     };
     const up = (e) => { keysRef.current[e.code] = false; };
     window.addEventListener("keydown", down);
@@ -233,6 +235,8 @@ export default function Home() {
     const socket = socketRef.current;
     if (!socket) return;
 
+    const HS = TANK_SIZE / 2;
+
     function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
       return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
     }
@@ -252,37 +256,12 @@ export default function Home() {
       return Object.values(obstaclesRef.current).filter((o) => o.health > 0);
     }
 
-    function resolveObstacles(player, prevX, prevY) {
-      const obstacles = aliveObstacles();
-
-      for (const o of obstacles) {
-        const vOverlap = player.y < o.y + o.h && player.y + PLAYER_H > o.y;
-        if (!vOverlap) continue;
-        const overlapsNow = rectsOverlap(player.x, player.y, PLAYER_W, PLAYER_H, o.x, o.y, o.w, o.h);
-        if (overlapsNow) {
-          if (player.x + PLAYER_W / 2 < o.x + o.w / 2) {
-            player.x = o.x - PLAYER_W;
-          } else {
-            player.x = o.x + o.w;
-          }
-        }
+    function blockedAt(cx, cy) {
+      if (cx - HS < 0 || cx + HS > WIDTH || cy - HS < 0 || cy + HS > HEIGHT) return true;
+      for (const o of aliveObstacles()) {
+        if (rectsOverlap(cx - HS, cy - HS, TANK_SIZE, TANK_SIZE, o.x, o.y, o.w, o.h)) return true;
       }
-
-      for (const o of obstacles) {
-        const hOverlap = player.x < o.x + o.w && player.x + PLAYER_W > o.x;
-        if (!hOverlap) continue;
-        const overlapsNow = rectsOverlap(player.x, player.y, PLAYER_W, PLAYER_H, o.x, o.y, o.w, o.h);
-        if (overlapsNow) {
-          if (player.vy >= 0 && prevY + PLAYER_H <= o.y + 1) {
-            player.y = o.y - PLAYER_H;
-            player.vy = 0;
-            player.onGround = true;
-          } else if (player.vy < 0 && prevY >= o.y + o.h - 1) {
-            player.y = o.y + o.h;
-            player.vy = 0;
-          }
-        }
-      }
+      return false;
     }
 
     function loop(ts) {
@@ -291,37 +270,30 @@ export default function Home() {
 
       if (winnerIndex === undefined && me && !me.eliminated) {
         const keys = keysRef.current;
-        const prevX = me.x;
-        const prevY = me.y;
 
-        me.vx = 0;
-        if (keys["KeyA"]) { me.vx = -MOVE_SPEED; me.facing = -1; }
-        if (keys["KeyD"]) { me.vx = MOVE_SPEED; me.facing = 1; }
-        me.x = Math.max(0, Math.min(WIDTH - PLAYER_W, me.x + me.vx));
+        if (keys["KeyA"]) me.angle -= ROTATE_SPEED;
+        if (keys["KeyD"]) me.angle += ROTATE_SPEED;
 
-        if (keys["KeyW"] && me.onGround) {
-          me.vy = JUMP_FORCE;
-          me.onGround = false;
-        }
-        me.vy += GRAVITY;
-        me.y += me.vy;
-
-        me.onGround = false;
-        if (me.y >= GROUND_Y - PLAYER_H) {
-          me.y = GROUND_Y - PLAYER_H;
-          me.vy = 0;
-          me.onGround = true;
+        let dx = 0, dy = 0;
+        if (keys["KeyW"]) {
+          dx = Math.cos(me.angle) * MOVE_SPEED;
+          dy = Math.sin(me.angle) * MOVE_SPEED;
+        } else if (keys["KeyS"]) {
+          dx = -Math.cos(me.angle) * REVERSE_SPEED;
+          dy = -Math.sin(me.angle) * REVERSE_SPEED;
         }
 
-        resolveObstacles(me, prevX, prevY);
+        if (dx !== 0 && !blockedAt(me.x + dx, me.y)) me.x += dx;
+        if (dy !== 0 && !blockedAt(me.x, me.y + dy)) me.y += dy;
 
         const now = performance.now();
         if (keys["KeyF"] && now - me.lastShot > SHOOT_COOLDOWN) {
           me.lastShot = now;
           const bullet = {
-            x: me.facing === 1 ? me.x + PLAYER_W : me.x,
-            y: me.y + PLAYER_H / 2,
-            vx: BULLET_SPEED * me.facing,
+            x: me.x + Math.cos(me.angle) * HS,
+            y: me.y + Math.sin(me.angle) * HS,
+            vx: Math.cos(me.angle) * BULLET_SPEED,
+            vy: Math.sin(me.angle) * BULLET_SPEED,
             owner: myIndex,
             color: me.color,
           };
@@ -331,22 +303,21 @@ export default function Home() {
 
         if (ts - lastSyncRef.current > STATE_SYNC_MS) {
           lastSyncRef.current = ts;
-          socket.emit("player-state", {
-            x: me.x, y: me.y, vx: me.vx, vy: me.vy,
-            facing: me.facing, onGround: me.onGround, health: me.health,
-          });
+          socket.emit("player-state", { x: me.x, y: me.y, angle: me.angle, hits: me.hits });
         }
       }
 
-      bulletsRef.current.forEach((b) => { b.x += b.vx; });
-      bulletsRef.current = bulletsRef.current.filter((b) => b.x > -20 && b.x < WIDTH + 20);
+      bulletsRef.current.forEach((b) => { b.x += b.vx; b.y += b.vy; });
+      bulletsRef.current = bulletsRef.current.filter(
+        (b) => b.x > -20 && b.x < WIDTH + 20 && b.y > -20 && b.y < HEIGHT + 20
+      );
 
       bulletsRef.current = bulletsRef.current.filter((b) => {
-        const prevBX = b.x - b.vx;
+        const prevX = b.x - b.vx, prevY = b.y - b.vy;
         for (const o of aliveObstacles()) {
-          if (segmentHitsRect(prevBX, b.y, b.x, b.y, o.x, o.y, o.w, o.h)) {
+          if (segmentHitsRect(prevX, prevY, b.x, b.y, o.x, o.y, o.w, o.h)) {
             if (b.owner === myIndex) {
-              o.health = Math.max(0, o.health - BULLET_DAMAGE);
+              o.health = Math.max(0, o.health - 1);
               socket.emit("obstacle-hit", { id: o.id, health: o.health });
             }
             return false;
@@ -356,13 +327,13 @@ export default function Home() {
       });
 
       bulletsRef.current = bulletsRef.current.filter((b) => {
-        const prevBX = b.x - b.vx;
+        const prevX = b.x - b.vx, prevY = b.y - b.vy;
         for (const idx in playersRef.current) {
           const target = playersRef.current[idx];
           if (Number(idx) === b.owner || target.eliminated) continue;
-          if (segmentHitsRect(prevBX, b.y, b.x, b.y, target.x, target.y, PLAYER_W, PLAYER_H)) {
+          if (segmentHitsRect(prevX, prevY, b.x, b.y, target.x - HS, target.y - HS, TANK_SIZE, TANK_SIZE)) {
             if (b.owner === myIndex) {
-              socket.emit("hit", { targetIndex: Number(idx), damage: BULLET_DAMAGE });
+              socket.emit("hit", { targetIndex: Number(idx), damage: 1 });
             }
             return false;
           }
@@ -376,8 +347,17 @@ export default function Home() {
 
     function draw(ctx, myIndex) {
       ctx.clearRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = "#334155"; ctx.fillRect(0, GROUND_Y, WIDTH, HEIGHT - GROUND_Y);
+      ctx.fillStyle = "#1c2b1f";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      ctx.strokeStyle = "rgba(255,255,255,0.05)";
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < WIDTH; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, HEIGHT); ctx.stroke();
+      }
+      for (let gy = 0; gy < HEIGHT; gy += 40) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(WIDTH, gy); ctx.stroke();
+      }
 
       aliveObstacles().forEach((o) => {
         ctx.fillStyle = "#78350f";
@@ -392,38 +372,37 @@ export default function Home() {
       });
 
       const all = Object.values(playersRef.current);
-      all.forEach((player) => {
-        if (player.eliminated) return;
-        ctx.fillStyle = player.color;
-        ctx.fillRect(player.x, player.y, PLAYER_W, PLAYER_H);
+      all.forEach((p) => {
+        if (p.eliminated) return;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-HS, -HS, TANK_SIZE, TANK_SIZE);
         ctx.fillStyle = "#f8fafc";
-        const gunX = player.facing === 1 ? player.x + PLAYER_W : player.x - 8;
-        ctx.fillRect(gunX, player.y + PLAYER_H / 2 - 3, 8, 6);
+        ctx.fillRect(0, -3, HS + 10, 6);
+        ctx.restore();
+
+        for (let i = 0; i < MAX_HITS; i++) {
+          ctx.fillStyle = i < p.hits ? "#475569" : p.color;
+          ctx.fillRect(p.x - HS + i * 10, p.y - HS - 12, 7, 5);
+        }
       });
 
-      bulletsRef.current.forEach((bullet) => {
-        ctx.fillStyle = bullet.color;
+      bulletsRef.current.forEach((b) => {
+        ctx.fillStyle = b.color;
         ctx.beginPath();
-        ctx.arc(bullet.x, bullet.y, 4, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
         ctx.fill();
       });
 
-      if (all.length > 0) {
-        const barW = WIDTH / all.length - 10;
-        all.sort((a, b) => a.index - b.index).forEach((player, i) => {
-          const x = 10 + i * (barW + 10);
-          drawHealthBar(ctx, x, 15, barW, player.eliminated ? 0 : player.health, player.color, player.index === myIndex ? "You" : `P${player.index + 1}`);
-        });
-      }
-    }
-
-    function drawHealthBar(ctx, x, y, w, health, color, label) {
-      const h = 16;
-      ctx.fillStyle = "#1e293b"; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = color; ctx.fillRect(x, y, (health / MAX_HEALTH) * w, h);
-      ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = "#f8fafc"; ctx.font = "11px sans-serif";
-      ctx.fillText(`${label}: ${health}`, x + 2, y - 3);
+      ctx.font = "12px sans-serif";
+      all.sort((a, b) => a.index - b.index).forEach((p, i) => {
+        const label = p.index === myIndex ? "You" : `P${p.index + 1}`;
+        const remaining = p.eliminated ? 0 : MAX_HITS - p.hits;
+        ctx.fillStyle = p.color;
+        ctx.fillText(`${label}: ${remaining}/${MAX_HITS}`, 10, 16 + i * 16);
+      });
     }
 
     rafRef.current = requestAnimationFrame(loop);
@@ -441,7 +420,7 @@ export default function Home() {
   if (phase === "menu") {
     return (
       <div style={styles.menuPage}>
-        <h1 style={styles.title}>Multiplayer Shooter (up to {MAX_PLAYERS})</h1>
+        <h1 style={styles.title}>Top-Down Tank Battle (up to {MAX_PLAYERS})</h1>
         <button style={styles.button} onClick={createRoom}>Create Room</button>
         <div style={styles.joinRow}>
           <input style={styles.input} placeholder="Room code" value={joinInput} onChange={(e) => setJoinInput(e.target.value)} />
@@ -483,13 +462,15 @@ export default function Home() {
     <div style={styles.page}>
       {isPortrait && <RotateNotice />}
 
-      {/* Left control panel — sits beside the canvas, not on top of it */}
+      {/* Left control panel — cross-shaped pad: forward/reverse/steer, sits
+          beside the canvas instead of floating on top of the arena */}
       <div style={styles.sidePanelLeft}>
-        <TouchButton label="▲" keyCode="KeyW" keysRef={keysRef} style={styles.jumpBtn} />
+        <TouchButton label="▲" keyCode="KeyW" keysRef={keysRef} style={styles.padBtn} />
         <div style={styles.hRow}>
-          <TouchButton label="◀" keyCode="KeyA" keysRef={keysRef} />
-          <TouchButton label="▶" keyCode="KeyD" keysRef={keysRef} />
+          <TouchButton label="◀" keyCode="KeyA" keysRef={keysRef} style={styles.padBtn} />
+          <TouchButton label="▶" keyCode="KeyD" keysRef={keysRef} style={styles.padBtn} />
         </div>
+        <TouchButton label="▼" keyCode="KeyS" keysRef={keysRef} style={styles.padBtn} />
       </div>
 
       <div style={styles.gameArea}>
@@ -503,7 +484,7 @@ export default function Home() {
         )}
       </div>
 
-      {/* Right control panel — FIRE button, also outside the canvas */}
+      {/* Right control panel — FIRE, also outside the canvas */}
       <div style={styles.sidePanelRight}>
         <TouchButton label="FIRE" keyCode="KeyF" keysRef={keysRef} style={styles.fireBtn} />
       </div>
@@ -531,31 +512,30 @@ const styles = {
   },
   menuPage: { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", padding: "24px", minHeight: "100dvh", justifyContent: "center", background: "#0f172a", color: "#f1f5f9", fontFamily: "system-ui, sans-serif" },
   title: { fontSize: "20px", fontWeight: 700, margin: 0, textAlign: "center" },
-  // Height-driven — width follows the aspect ratio automatically, leaving
-  // the side panels their own space instead of the canvas covering everything.
+  // Height-driven — width follows the aspect ratio, leaving side panels
+  // their own space instead of the canvas covering the whole viewport.
   gameArea: {
     position: "relative",
     height: "92dvh",
     aspectRatio: `${WIDTH} / ${HEIGHT}`,
     flexShrink: 0,
   },
-  canvas: { width: "100%", height: "100%", display: "block", border: "1px solid #475569", borderRadius: "8px", background: "#0f172a" },
+  canvas: { width: "100%", height: "100%", display: "block", border: "1px solid #475569", borderRadius: "8px", background: "#1c2b1f" },
   button: { padding: "10px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: "6px", fontWeight: 600, fontSize: "14px", cursor: "pointer" },
   joinRow: { display: "flex", gap: "8px" },
   input: { padding: "10px 12px", borderRadius: "6px", border: "1px solid #475569", background: "#1e293b", color: "#f1f5f9", fontSize: "14px", width: "160px", textTransform: "uppercase" },
   error: { color: "#f87171", fontSize: "14px" },
   codeBox: { fontSize: "36px", fontWeight: 700, letterSpacing: "6px", padding: "12px 24px", background: "#1e293b", borderRadius: "8px", border: "1px solid #475569" },
   playerChip: { padding: "6px 12px", borderRadius: "6px", fontWeight: 700, color: "#0f172a", fontSize: "13px" },
-  winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.85)" },
-  winnerText: { fontSize: "22px", fontWeight: 700, color: "#facc15" },
-  // Side panels — plain flex columns beside the canvas, sized by their
-  // own content, never overlapping the game itself.
+  winnerOverlay: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", background: "rgba(15,23,42,0.9)" },
+  winnerText: { fontSize: "24px", fontWeight: 700, color: "#facc15" },
+  // Side panels — plain flex columns beside the canvas, not overlapping it
   sidePanelLeft: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    gap: "10px",
+    gap: "6px",
     flexShrink: 0,
   },
   sidePanelRight: {
@@ -564,28 +544,32 @@ const styles = {
     justifyContent: "center",
     flexShrink: 0,
   },
-  hRow: { display: "flex", gap: "8px" },
-  touchBtn: {
-    width: "clamp(40px, 8vw, 54px)",
-    height: "clamp(40px, 8vw, 54px)",
+  hRow: { display: "flex", gap: "30px" },
+  padBtn: {
+    width: "clamp(38px, 8vw, 50px)",
+    height: "clamp(38px, 8vw, 50px)",
     borderRadius: "10px",
     border: "1px solid rgba(148,163,184,0.5)",
     background: "rgba(30,41,59,0.6)",
     color: "#f1f5f9",
-    fontSize: "clamp(14px, 3vw, 18px)",
+    fontSize: "clamp(14px, 3vw, 16px)",
     fontWeight: 700,
     userSelect: "none",
     touchAction: "none",
     cursor: "pointer",
   },
-  jumpBtn: { background: "rgba(37,99,235,0.5)" },
   fireBtn: {
     width: "clamp(64px, 12vw, 84px)",
     height: "clamp(64px, 12vw, 84px)",
     borderRadius: "50%",
     background: "rgba(127,29,29,0.65)",
-    borderColor: "rgba(153,27,27,0.7)",
+    border: "1px solid rgba(153,27,27,0.7)",
+    color: "#f1f5f9",
     fontSize: "clamp(11px, 2.4vw, 13px)",
+    fontWeight: 700,
+    userSelect: "none",
+    touchAction: "none",
+    cursor: "pointer",
   },
   rotateOverlay: {
     position: "fixed",
